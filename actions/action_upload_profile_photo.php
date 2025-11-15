@@ -1,0 +1,76 @@
+<?php
+// /actions/action_upload_profile_photo.php
+
+session_start();
+include '../config/database.php';
+include '../core/auth.php'; 
+require_login();
+
+$user_id = $_SESSION['user_id'];
+$target_dir = "../assets/images/profile/"; // Folder penyimpanan
+
+if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_FILES["profile_file"])) {
+    
+    $file = $_FILES["profile_file"];
+    
+    // 1. Validasi dasar
+    if ($file['error'] != UPLOAD_ERR_OK) {
+        $_SESSION['error_message'] = "Terjadi error saat upload.";
+        header('Location: ../profile.php');
+        exit;
+    }
+    
+    // 2. Cek tipe dan ukuran
+    $file_extension = strtolower(pathinfo($file["name"], PATHINFO_EXTENSION));
+    $allowed_types = ['jpg', 'png', 'jpeg'];
+    
+    if (!in_array($file_extension, $allowed_types) || $file["size"] > 2000000) { // Max 2MB
+        $_SESSION['error_message'] = "File harus JPG/PNG dan maksimal 2MB.";
+        header('Location: ../profile.php');
+        exit;
+    }
+
+    // 3. Tentukan nama file unik
+    $new_file_name = "user_" . $user_id . "_" . time() . "." . $file_extension;
+    $target_file_path = $target_dir . $new_file_name;
+
+    // 4. Pindahkan file
+    if (move_uploaded_file($file["tmp_name"], $target_file_path)) {
+        
+        // 5. Update nama foto di database
+        try {
+            // Ambil nama foto lama untuk dihapus
+            $stmt_old = $pdo->prepare("SELECT profile_photo FROM Users WHERE user_id = ?");
+            $stmt_old->execute([$user_id]);
+            $old_photo = $stmt_old->fetchColumn();
+
+            $sql_update = "UPDATE Users SET profile_photo = ? WHERE user_id = ?";
+            $stmt_update = $pdo->prepare($sql_update);
+            $stmt_update->execute([$new_file_name, $user_id]);
+
+            // Hapus foto lama dari server (jika ada)
+            if ($old_photo && file_exists($target_dir . $old_photo) && $old_photo != 'placeholder_user.png') {
+                 unlink($target_dir . $old_photo);
+            }
+
+            $_SESSION['success_message'] = "Foto profil berhasil diunggah.";
+            header('Location: ../profile.php');
+            exit;
+
+        } catch (PDOException $e) {
+            $_SESSION['error_message'] = "Gagal menyimpan data ke database.";
+            header('Location: ../profile.php');
+            exit;
+        }
+
+    } else {
+        $_SESSION['error_message'] = "Gagal memindahkan file ke folder server.";
+        header('Location: ../profile.php');
+        exit;
+    }
+
+} else {
+    header('Location: ../profile.php');
+    exit;
+}
+?>
